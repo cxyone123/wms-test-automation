@@ -6,7 +6,7 @@
 
 - GreaterWMS 本地部署：<http://127.0.0.1:8008>（代码目录 `C:\Users\cxy\dev\GreaterWMS`，Django 4.1.2 + DRF + SQLite）
 - 在线接口文档：Swagger `/api/debug/` ｜ Redoc `/api/docs/`
-- 演示账号：`admin / admin123456`（首次 `POST /register/` 自动生成演示数据）
+- 演示账号：`cxy / 123`（首次 `POST /register/` 自动生成演示数据，注册 body 字段为 `name`、`password1`、`password2`）
 
 ## 目录结构
 
@@ -43,12 +43,13 @@ wms-test-automation/
 | 项目 | 说明 |
 | --- | --- |
 | 登录 | `POST /login/` body `{"name","password"}` → `data.openid` 作为 token |
-| 请求头 | `token` = 登录返回的 openid（64 位）；`operator` = staff.id（admin 为 1） |
+| 请求头 | `token` = 登录返回的 openid（64 位）；`operator` = staff.id（cxy 为 1） |
 | 成功响应 | HTTP 200 + JSON；列表为 `{count, next, previous, results}` |
 | 业务校验失败 | HTTP 200 + `{"detail":"...","status_code":500}`（`utils/my_exceptions.py` 统一包装） |
 | 未捕获异常 | HTTP 500 + Django 错误页（BUG-001 ~ 003 均属此类） |
 
 ## 更新记录
 
+- **2026-12-27**：演示账号统一为 `cxy / 123`；后端固定使用 8008 端口（`start_greaterwms.bat` 启动 daphne）。
 - **2026-12-26**：模块一完成 —— 测试点导图按 GreaterWMS 真实接口重写（删除批次、多角色权限、并发幂等等不适用节点）；测试用例扩充到 38 条并新增接口路径、请求方式、请求参数、预期响应码、数据库预期结果等列；新增 3 条模拟缺陷单。
 - 早期：初始化仓库，上传思维导图 V1、`sql/schema.sql` 与 3 条测试用例。
