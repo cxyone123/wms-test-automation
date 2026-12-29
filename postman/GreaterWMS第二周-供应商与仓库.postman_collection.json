@@ -1,0 +1,2836 @@
+{
+  "info": {
+    "_postman_id": "b7c1d2e3-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+    "name": "GreaterWMS 第二周：供应商 + 仓库（正向 + 异常）",
+    "description": "第二周接口测试：供应商 supplier、仓库 warehouse 的正向流程 + 异常场景。\n运行方式：左侧选中本集合 → 右上角 … → Run collection → 直接点 Run（默认按顺序执行）。\n顺序：00 登录（写 token）→ 01 供应商正向（新增→查→改→删→再查）→ 02 仓库正向和业务规则 → 03 鉴权异常 → 04 供应商参数/业务异常 → 05 仓库参数/业务异常。\n每条请求的 Tests 里写着断言：正常用例断言 HTTP 200 + 关键字段；缺陷复现用例的名字带 [缺陷 BUG-xxx]，断言的是“实测到的错误行为”。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "00-登录（先跑这个）",
+      "description": "登录拿 token，Tests 脚本把 data.openid 写入 {{token}}；Pre-request 生成本轮唯一的供应商名。",
+      "item": [
+        {
+          "name": "POST 登录（token 自动写入集合变量）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/login/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "login",
+                ""
+              ]
+            },
+            "description": "先跑这一条。登录成功返回 data.openid（后面所有接口请求头里的 token），Tests 脚本自动写入集合变量 token / operator。\nPre-request 脚本还会生成本轮唯一的供应商名 supplier_name / supplier_b_name，避免重名。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"cxy\",\n  \"password\": \"123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 每次运行生成一个带时间戳的唯一供应商名，避免和上一轮残留的测试数据重名",
+                  "const suffix = String(Date.now()).slice(-6);",
+                  "pm.collectionVariables.set(\"supplier_name\", \"第二周测试供应商_\" + suffix);",
+                  "pm.collectionVariables.set(\"supplier_b_name\", \"第二周改名供应商_\" + suffix);",
+                  "console.log(\"本轮供应商名：\" + pm.collectionVariables.get(\"supplier_name\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200，登录成功 code=200\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(pm.response.json().code).to.eql(\"200\");",
+                  "});",
+                  "pm.test(\"data.openid 是 64 位 token，写入集合变量 token\", function () {",
+                  "    const openid = pm.response.json().data.openid;",
+                  "    pm.expect(openid).to.be.a(\"string\");",
+                  "    pm.expect(openid.length).to.eql(64);",
+                  "    pm.collectionVariables.set(\"token\", openid);",
+                  "});",
+                  "pm.test(\"data.user_id 写入集合变量 operator\", function () {",
+                  "    const uid = pm.response.json().data.user_id;",
+                  "    pm.expect(uid).to.be.a(\"number\");",
+                  "    pm.collectionVariables.set(\"operator\", String(uid));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01-供应商 supplier 正向",
+      "description": "新增 → 详情 → 过滤查询 → PATCH → PUT → 删除 → 删除后再查。新增时把 id 写回 {{supplier_id}}，后面自动跟着走。",
+      "item": [
+        {
+          "name": "SUP-01 GET 查询供应商列表",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                ""
+              ]
+            },
+            "description": "演示数据里有 41 条供应商（Supplier Name-1 ~ 41）。分页返回 count / next / previous / results。"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200，返回供应商分页列表\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.count).to.be.at.least(41);",
+                  "    pm.expect(res.results).to.be.an(\"array\");",
+                  "});",
+                  "pm.test(\"列表第一条含 supplier_name / supplier_city / supplier_level\", function () {",
+                  "    const first = pm.response.json().results[0];",
+                  "    pm.expect(first).to.have.property(\"supplier_name\");",
+                  "    pm.expect(first).to.have.property(\"supplier_city\");",
+                  "    pm.expect(first).to.have.property(\"supplier_level\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SUP-02 POST 新增供应商（写回 supplier_id）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                ""
+              ]
+            },
+            "description": "必填：supplier_name、supplier_city、supplier_address、supplier_contact、supplier_manager、supplier_level、creater；openid 由后端从 token 里取。\nTests 脚本把返回的 id 写入 {{supplier_id}}，后面的详情/修改/删除都跟着它走。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplier_name\": \"{{supplier_name}}\",\n  \"supplier_city\": \"xiamen\",\n  \"supplier_address\": \"厦门市集美区银江路185号\",\n  \"supplier_contact\": \"13800138000\",\n  \"supplier_manager\": \"cxy\",\n  \"supplier_level\": 1,\n  \"creater\": \"cxy\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200，返回新建成功的供应商\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.id).to.be.a(\"number\");",
+                  "    pm.expect(res.supplier_name).to.eql(pm.collectionVariables.get(\"supplier_name\"));",
+                  "    pm.expect(res.supplier_city).to.eql(\"xiamen\");",
+                  "    pm.expect(res.supplier_level).to.eql(1);",
+                  "    pm.collectionVariables.set(\"supplier_id\", String(res.id));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SUP-03 GET 查询供应商详情",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/{{supplier_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                "{{supplier_id}}",
+                ""
+              ]
+            },
+            "description": "用上一步写回的 {{supplier_id}} 查详情。"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200，详情 id / supplier_name 与新增时一致\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(String(res.id)).to.eql(pm.collectionVariables.get(\"supplier_id\"));",
+                  "    pm.expect(res.supplier_name).to.eql(pm.collectionVariables.get(\"supplier_name\"));",
+                  "    pm.expect(res.supplier_manager).to.eql(\"cxy\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SUP-04 GET 按 supplier_name 过滤查询",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/?supplier_name={{supplier_name}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "supplier_name",
+                  "value": "{{supplier_name}}"
+                }
+              ]
+            },
+            "description": "列表接口支持按字段过滤：?supplier_name=xxx，结果正好 1 条。"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200，按名称过滤能查到刚新增的 1 条\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.count).to.eql(1);",
+                  "    pm.expect(String(res.results[0].id)).to.eql(pm.collectionVariables.get(\"supplier_id\"));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SUP-05 PATCH 修改供应商城市",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/{{supplier_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                "{{supplier_id}}",
+                ""
+              ]
+            },
+            "description": "PATCH 只传要改的字段。供应商的 PATCH 是真正可用的部分更新（对比商品 / 仓库的 PATCH 会 500）。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplier_city\": \"fuzhou\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200，只传 supplier_city 也更新成功（部分更新可用）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.supplier_city).to.eql(\"fuzhou\");",
+                  "    pm.expect(res.supplier_name).to.eql(pm.collectionVariables.get(\"supplier_name\"));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SUP-06 PUT 全量修改供应商",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/{{supplier_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                "{{supplier_id}}",
+                ""
+              ]
+            },
+            "description": "PUT 语义是整条替换，7 个业务必填字段 + creater 都要带上。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplier_name\": \"{{supplier_name}}\",\n  \"supplier_city\": \"xiamen\",\n  \"supplier_address\": \"厦门市集美区诚毅学院\",\n  \"supplier_contact\": \"13800138000\",\n  \"supplier_manager\": \"cxy\",\n  \"supplier_level\": 2,\n  \"creater\": \"cxy\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200，PUT 全量修改成功\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.supplier_city).to.eql(\"xiamen\");",
+                  "    pm.expect(res.supplier_address).to.eql(\"厦门市集美区诚毅学院\");",
+                  "    pm.expect(res.supplier_level).to.eql(2);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SUP-07 DELETE 删除供应商",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/{{supplier_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                "{{supplier_id}}",
+                ""
+              ]
+            },
+            "description": "删除是软删除：只把 is_delete 置为 1，数据行还在数据库里。"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200，返回被删除的供应商\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(String(pm.response.json().id)).to.eql(pm.collectionVariables.get(\"supplier_id\"));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SUP-08 GET 删除后再查（应 404）",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/{{supplier_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                "{{supplier_id}}",
+                ""
+              ]
+            },
+            "description": "GreaterWMS 的约定：业务错误也返回 HTTP 200，真正要看的是响应体里的 status_code 和 detail。"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 + 业务码 404：已删除的数据查不到\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.status_code).to.eql(404);",
+                  "    pm.expect(res.detail).to.eql(\"未找到。\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02-仓库 warehouse 正向 + 业务规则",
+      "description": "仓库只允许 1 个：查询、改城市再改回来、PUT 写回原值；另外验证新增第 2 个仓库、同名仓库都会被业务规则拦下。",
+      "item": [
+        {
+          "name": "WH-01 GET 查询仓库列表（只允许 1 个仓库）",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                ""
+              ]
+            },
+            "description": "演示数据自带 1 个仓库：id=1 Center Warehouse（hangzhou）。系统只允许存在 1 个仓库。"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200，仓库列表正好 1 条，id=1\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.count).to.eql(1);",
+                  "    pm.expect(res.results[0].id).to.eql(1);",
+                  "    pm.expect(res.results[0].warehouse_name).to.eql(\"Center Warehouse\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "WH-02 GET 查询仓库详情",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/{{warehouse_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                "{{warehouse_id}}",
+                ""
+              ]
+            },
+            "description": "仓库字段：id、warehouse_name、warehouse_city、warehouse_address、warehouse_contact、warehouse_manager、creater、openid、create_time、update_time。"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200，详情 id=1、名称 Center Warehouse\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.id).to.eql(1);",
+                  "    pm.expect(res.warehouse_name).to.eql(\"Center Warehouse\");",
+                  "    pm.expect(res.warehouse_city).to.eql(\"hangzhou\");",
+                  "    pm.expect(res.creater).to.eql(\"DemoData\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "WH-03 POST 新增第 2 个仓库（业务规则：只允许 1 个）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                ""
+              ]
+            },
+            "description": "仓库是单例：已有 1 个（is_delete=0）时，再新增会被业务规则拦下。注意 HTTP 还是 200，错误在响应体里。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"warehouse_name\": \"第二周第二仓库\",\n  \"warehouse_city\": \"xiamen\",\n  \"warehouse_address\": \"厦门市集美区银江路185号\",\n  \"warehouse_contact\": \"13800138000\",\n  \"warehouse_manager\": \"cxy\",\n  \"creater\": \"cxy\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"业务拦截：HTTP 200 + detail = You Just Can Add 1 Warehouse（status_code 500）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.detail).to.eql(\"You Just Can Add 1 Warehouse\");",
+                  "    pm.expect(res.status_code).to.eql(500);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "WH-04 POST 新增同名仓库（业务规则：名称不能重复）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                ""
+              ]
+            },
+            "description": "warehouse_name 重复的检查在“只允许 1 个仓库”之前，所以同名时报的是 Data Exists。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"warehouse_name\": \"Center Warehouse\",\n  \"warehouse_city\": \"xiamen\",\n  \"warehouse_address\": \"厦门市集美区银江路185号\",\n  \"warehouse_contact\": \"13800138000\",\n  \"warehouse_manager\": \"cxy\",\n  \"creater\": \"cxy\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"业务拦截：HTTP 200 + detail = Data Exists（status_code 500）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.detail).to.eql(\"Data Exists\");",
+                  "    pm.expect(res.status_code).to.eql(500);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "WH-05 PATCH 修改现有仓库城市（带 warehouse_name）",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/{{warehouse_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                "{{warehouse_id}}",
+                ""
+              ]
+            },
+            "description": "仓库的 PATCH 代码里写死了要读 data['warehouse_name']，所以 PATCH 时必须带上 warehouse_name（不带就是缺陷 BUG-010）。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"warehouse_name\": \"Center Warehouse\",\n  \"warehouse_city\": \"xiamen\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200，warehouse_city 改成 xiamen\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.warehouse_city).to.eql(\"xiamen\");",
+                  "    pm.expect(res.warehouse_name).to.eql(\"Center Warehouse\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "WH-06 GET 验证修改已生效",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/{{warehouse_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                "{{warehouse_id}}",
+                ""
+              ]
+            },
+            "description": "改完再查一次，确认真的写进了数据库。"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200，warehouse_city 已经是 xiamen\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(pm.response.json().warehouse_city).to.eql(\"xiamen\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "WH-07 PATCH 恢复原值（city 改回 hangzhou）",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/{{warehouse_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                "{{warehouse_id}}",
+                ""
+              ]
+            },
+            "description": "测试数据要还原：把 warehouse_city 改回 hangzhou。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"warehouse_name\": \"Center Warehouse\",\n  \"warehouse_city\": \"hangzhou\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200，warehouse_city 恢复成 hangzhou\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(pm.response.json().warehouse_city).to.eql(\"hangzhou\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "WH-08 PUT 全量修改（用原值写回）",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/{{warehouse_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                "{{warehouse_id}}",
+                ""
+              ]
+            },
+            "description": "PUT 是整条替换：warehouse_name、warehouse_city、warehouse_address、warehouse_contact、warehouse_manager、creater 六个字段都要传。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"warehouse_name\": \"Center Warehouse\",\n  \"warehouse_city\": \"hangzhou\",\n  \"warehouse_address\": \"People’s Square # 666 Room 2F\",\n  \"warehouse_contact\": \"13149357037\",\n  \"warehouse_manager\": \"Tim.Yao\",\n  \"creater\": \"DemoData\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200，PUT 全量写回原值成功\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.warehouse_city).to.eql(\"hangzhou\");",
+                  "    pm.expect(res.creater).to.eql(\"DemoData\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "WH-09 GET 最终确认仓库已恢复原样",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/{{warehouse_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                "{{warehouse_id}}",
+                ""
+              ]
+            },
+            "description": "收尾核对：只改了又改回来，数据不能留下脏状态。"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200，仓库回到初始状态（hangzhou / DemoData）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.warehouse_city).to.eql(\"hangzhou\");",
+                  "    pm.expect(res.warehouse_address).to.eql(\"People’s Square # 666 Room 2F\");",
+                  "    pm.expect(res.warehouse_manager).to.eql(\"Tim.Yao\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03-鉴权异常（不带头 / 错 token / 空 token）",
+      "description": "供应商和仓库两个模块的鉴权检查；最后一条是 multiple 接口不带 token 也能访问的越权发现。",
+      "item": [
+        {
+          "name": "AUTH-01 GET /supplier/ 不带 token",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                ""
+              ]
+            },
+            "description": "请求头完全不带 token。"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 + Please Add Token（status_code 500）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.detail).to.eql(\"Please Add Token To Your Request Headers\");",
+                  "    pm.expect(res.status_code).to.eql(500);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "AUTH-02 GET /supplier/ 错 token",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "token",
+                "value": "wrong_token_123"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                ""
+              ]
+            },
+            "description": "token 随便填一个不存在的字符串。"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 + User Does Not Exists（status_code 500）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.detail).to.eql(\"User Does Not Exists\");",
+                  "    pm.expect(res.status_code).to.eql(500);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "AUTH-03 GET /supplier/ 空 token",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "token",
+                "value": ""
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                ""
+              ]
+            },
+            "description": "token 请求头存在但值为空字符串。"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 + Please Add Token（status_code 500）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.detail).to.eql(\"Please Add Token To Your Request Headers\");",
+                  "    pm.expect(res.status_code).to.eql(500);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "AUTH-04 POST /supplier/ 不带 token（带完整报文体）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                ""
+              ]
+            },
+            "description": "请求体是合法的，但不带 token，验证写操作也会被拦。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplier_name\": \"无token不应创建\",\n  \"supplier_city\": \"xiamen\",\n  \"supplier_address\": \"集美\",\n  \"supplier_contact\": \"13800138000\",\n  \"supplier_manager\": \"cxy\",\n  \"supplier_level\": 1,\n  \"creater\": \"cxy\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 + Please Add Token（status_code 500）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.detail).to.eql(\"Please Add Token To Your Request Headers\");",
+                  "    pm.expect(res.status_code).to.eql(500);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "AUTH-05 GET /warehouse/ 不带 token",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                ""
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 + Please Add Token（status_code 500）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.detail).to.eql(\"Please Add Token To Your Request Headers\");",
+                  "    pm.expect(res.status_code).to.eql(500);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "AUTH-06 GET /warehouse/ 错 token",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "token",
+                "value": "wrong_token_123"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                ""
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 + User Does Not Exists（status_code 500）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.detail).to.eql(\"User Does Not Exists\");",
+                  "    pm.expect(res.status_code).to.eql(500);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "AUTH-07 GET /warehouse/ 空 token",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "token",
+                "value": ""
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                ""
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 + Please Add Token（status_code 500）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.detail).to.eql(\"Please Add Token To Your Request Headers\");",
+                  "    pm.expect(res.status_code).to.eql(500);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "AUTH-08 PATCH /warehouse/1/ 不带 token",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/{{warehouse_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                "{{warehouse_id}}",
+                ""
+              ]
+            },
+            "description": "不带 token 的修改请求被拦，仓库数据不会被改。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"warehouse_name\": \"Center Warehouse\",\n  \"warehouse_city\": \"hacked\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 + Please Add Token（status_code 500）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.detail).to.eql(\"Please Add Token To Your Request Headers\");",
+                  "    pm.expect(res.status_code).to.eql(500);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "AUTH-09 DELETE /warehouse/1/ 错 token",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "token",
+                "value": "wrong_token_123"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/{{warehouse_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                "{{warehouse_id}}",
+                ""
+              ]
+            },
+            "description": "错 token 的删除请求被拦，仓库没被删。"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 + User Does Not Exists（status_code 500）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.detail).to.eql(\"User Does Not Exists\");",
+                  "    pm.expect(res.status_code).to.eql(500);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "AUTH-10 GET /warehouse/multiple/ 不带 token（越权发现）",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/multiple/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                "multiple",
+                ""
+              ]
+            },
+            "description": "MultipleViewSet 的 authentication_classes = []，不带任何 token 就能读到所有仓库，连 openid 都返回了。其他模块也有这个 multiple 接口（供下拉框用），记作越权/信息泄露问题。"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"[缺陷 BUG-011] 不带 token 也能拿到仓库列表，还泄露 openid\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.count).to.eql(1);",
+                  "    pm.expect(res.results[0].warehouse_name).to.eql(\"Center Warehouse\");",
+                  "    pm.expect(res.results[0].openid.length).to.eql(64);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04-供应商 supplier 参数 / 业务异常",
+      "description": "缺必填、类型错、空字符串、重名、脏数据、不存在 id、改名重名（BUG-006）。",
+      "item": [
+        {
+          "name": "SUP-A01 POST 缺少 supplier_name（BUG-007）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                ""
+              ]
+            },
+            "description": "源码 supplier/views.py 的 create() 先读 data['supplier_name'] 查重，字段不存在直接 KeyError，500 调试页。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplier_city\": \"xiamen\",\n  \"supplier_address\": \"厦门市集美区银江路185号\",\n  \"supplier_contact\": \"13800138000\",\n  \"supplier_manager\": \"cxy\",\n  \"supplier_level\": 1,\n  \"creater\": \"cxy\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"[缺陷 BUG-007] 应返回 400 必填提示，实际 HTTP 500 + Django KeyError 调试页\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(500);",
+                  "    pm.expect(pm.response.text()).to.include(\"KeyError\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SUP-A02 POST 缺少 supplier_city",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                ""
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplier_name\": \"{{supplier_name}}\",\n  \"supplier_address\": \"厦门市集美区银江路185号\",\n  \"supplier_contact\": \"13800138000\",\n  \"supplier_manager\": \"cxy\",\n  \"supplier_level\": 1,\n  \"creater\": \"cxy\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 + supplier_city 必填提示（status_code 400）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.supplier_city[0]).to.eql(\"该字段是必填项。\");",
+                  "    pm.expect(res.status_code).to.eql(400);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SUP-A03 POST supplier_level 传非数字 abc",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                ""
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplier_name\": \"{{supplier_name}}\",\n  \"supplier_city\": \"xiamen\",\n  \"supplier_address\": \"厦门市集美区银江路185号\",\n  \"supplier_contact\": \"13800138000\",\n  \"supplier_manager\": \"cxy\",\n  \"supplier_level\": \"abc\",\n  \"creater\": \"cxy\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 + 请填写合法的整数值（status_code 400）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.supplier_level[0]).to.eql(\"请填写合法的整数值。\");",
+                  "    pm.expect(res.status_code).to.eql(400);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SUP-A04 POST supplier_name 传空字符串",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                ""
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplier_name\": \"\",\n  \"supplier_city\": \"xiamen\",\n  \"supplier_address\": \"厦门市集美区银江路185号\",\n  \"supplier_contact\": \"13800138000\",\n  \"supplier_manager\": \"cxy\",\n  \"supplier_level\": 1,\n  \"creater\": \"cxy\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 + 该字段不能为空（status_code 400）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.supplier_name[0]).to.eql(\"该字段不能为空。\");",
+                  "    pm.expect(res.status_code).to.eql(400);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SUP-A05 POST supplier_name 与已有供应商重复",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                ""
+              ]
+            },
+            "description": "演示数据里已经有 Supplier Name-1，再新增同名供应商被拦。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplier_name\": \"Supplier Name-1\",\n  \"supplier_city\": \"xiamen\",\n  \"supplier_address\": \"厦门市集美区银江路185号\",\n  \"supplier_contact\": \"13800138000\",\n  \"supplier_manager\": \"cxy\",\n  \"supplier_level\": 1,\n  \"creater\": \"cxy\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"业务拦截：HTTP 200 + Data exists（status_code 500）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.detail).to.eql(\"Data exists\");",
+                  "    pm.expect(res.status_code).to.eql(500);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SUP-A06 POST supplier_manager 含 select 关键字",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                ""
+              ]
+            },
+            "description": "数据校验器 datasolve.data_validate 会拦截 select/script 等关键字。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplier_name\": \"{{supplier_name}}\",\n  \"supplier_city\": \"xiamen\",\n  \"supplier_address\": \"厦门市集美区银江路185号\",\n  \"supplier_contact\": \"13800138000\",\n  \"supplier_manager\": \"select * from user\",\n  \"supplier_level\": 1,\n  \"creater\": \"cxy\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"脏数据拦截：HTTP 200 + Bad Data can‘not be store（status_code 500）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.detail).to.eql(\"Bad Data can‘not be store\");",
+                  "    pm.expect(res.status_code).to.eql(500);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SUP-A07 POST 请求体为空 {}",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                ""
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"[缺陷 BUG-007] 空请求体同样 HTTP 500 + KeyError\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(500);",
+                  "    pm.expect(pm.response.text()).to.include(\"KeyError\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SUP-A08 GET 不存在的供应商 id 99999999",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/99999999/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                "99999999",
+                ""
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 + 未找到。（status_code 404）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.detail).to.eql(\"未找到。\");",
+                  "    pm.expect(res.status_code).to.eql(404);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SUP-A09 PATCH 不存在的供应商 id 99999999",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/99999999/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                "99999999",
+                ""
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplier_city\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 + 未找到。（status_code 404）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.detail).to.eql(\"未找到。\");",
+                  "    pm.expect(res.status_code).to.eql(404);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SUP-A10 DELETE 不存在的供应商 id 99999999",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/99999999/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                "99999999",
+                ""
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 + 未找到。（status_code 404）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.detail).to.eql(\"未找到。\");",
+                  "    pm.expect(res.status_code).to.eql(404);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SUP-A11 准备：新增一条“改名用”供应商（写回 supplier_b_id）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                ""
+              ]
+            },
+            "description": "为了测“改成别人的名字会不会被拦”，先造一条自己的供应商。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplier_name\": \"{{supplier_b_name}}\",\n  \"supplier_city\": \"xiamen\",\n  \"supplier_address\": \"厦门市集美区诚毅学院\",\n  \"supplier_contact\": \"13800138000\",\n  \"supplier_manager\": \"cxy\",\n  \"supplier_level\": 1,\n  \"creater\": \"cxy\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200，新增成功并写回 supplier_b_id\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.id).to.be.a(\"number\");",
+                  "    pm.collectionVariables.set(\"supplier_b_id\", String(res.id));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SUP-A12 PATCH 把 supplier_name 改成已存在的 Supplier Name-1（BUG-006）",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/{{supplier_b_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                "{{supplier_b_id}}",
+                ""
+              ]
+            },
+            "description": "新增时查重，但修改时不查重：PATCH 后数据库出现两个 supplier_name=Supplier Name-1 的供应商。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplier_name\": \"Supplier Name-1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"[缺陷 BUG-006] 改成已存在名称应被拦，实际 200 成功，出现同名供应商\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.supplier_name).to.eql(\"Supplier Name-1\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SUP-A13 清理：删除改名用供应商",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/{{supplier_b_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                "{{supplier_b_id}}",
+                ""
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200，清理成功\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(String(pm.response.json().id)).to.eql(pm.collectionVariables.get(\"supplier_b_id\"));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SUP-A14 清理后核对：供应商列表数量回到 41",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/supplier/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "supplier",
+                ""
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200，count 回到 41（本轮新增的 2 条都已软删除）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(pm.response.json().count).to.eql(41);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05-仓库 warehouse 参数 / 业务异常",
+      "description": "缺必填、超长、类型错、PATCH 不带 warehouse_name（BUG-010）、不存在 id、abc、空字符串。",
+      "item": [
+        {
+          "name": "WH-A01 POST 缺少 warehouse_name（BUG-009）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                ""
+              ]
+            },
+            "description": "warehouse/views.py 的 create() 一进来就读 data['warehouse_name'] 算长度，字段缺失直接 KeyError。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"warehouse_city\": \"xiamen\",\n  \"warehouse_address\": \"厦门市集美区银江路185号\",\n  \"warehouse_contact\": \"13800138000\",\n  \"warehouse_manager\": \"cxy\",\n  \"creater\": \"cxy\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"[缺陷 BUG-009] 应返回 400 必填提示，实际 HTTP 500 + KeyError\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(500);",
+                  "    pm.expect(pm.response.text()).to.include(\"KeyError\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "WH-A02 POST warehouse_name 长度 46（超过 45 上限）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                ""
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"warehouse_name\": \"WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW\",\n  \"warehouse_city\": \"xiamen\",\n  \"warehouse_address\": \"厦门市集美区银江路185号\",\n  \"warehouse_contact\": \"13800138000\",\n  \"warehouse_manager\": \"cxy\",\n  \"creater\": \"cxy\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 + The warehouse name is set to more than 45 characters（status_code 500）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.detail).to.eql(\"The warehouse name is set to more than 45 characters\");",
+                  "    pm.expect(res.status_code).to.eql(500);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "WH-A03 POST warehouse_name 传数字 12345（BUG-009）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                ""
+              ]
+            },
+            "description": "len(12345) 直接 TypeError。数字类型没有先过 serializer 校验。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"warehouse_name\": 12345,\n  \"warehouse_city\": \"xiamen\",\n  \"warehouse_address\": \"厦门市集美区银江路185号\",\n  \"warehouse_contact\": \"13800138000\",\n  \"warehouse_manager\": \"cxy\",\n  \"creater\": \"cxy\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"[缺陷 BUG-009] 类型错误应被 400 拦截，实际 HTTP 500 + TypeError\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(500);",
+                  "    pm.expect(pm.response.text()).to.include(\"TypeError\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "WH-A04 POST 缺少 warehouse_city（被数量检查抢先拦截）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                ""
+              ]
+            },
+            "description": "create() 里“只允许 1 个仓库”的检查排在 serializer 字段校验之前：已有 1 个仓库时，缺字段也先报数量超限。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"warehouse_name\": \"第二周第二仓库\",\n  \"warehouse_address\": \"厦门市集美区银江路185号\",\n  \"warehouse_contact\": \"13800138000\",\n  \"warehouse_manager\": \"cxy\",\n  \"creater\": \"cxy\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 + You Just Can Add 1 Warehouse（也是 500）：看不到“warehouse_city 必填”的提示\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.detail).to.eql(\"You Just Can Add 1 Warehouse\");",
+                  "    pm.expect(res.status_code).to.eql(500);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "WH-A05 PATCH 只传 warehouse_city（BUG-010）",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/{{warehouse_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                "{{warehouse_id}}",
+                ""
+              ]
+            },
+            "description": "partial_update() 里直接读 data['warehouse_name']，PATCH 请求体里没带这个字段就 KeyError。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"warehouse_city\": \"xiamen\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"[缺陷 BUG-010] PATCH 不传 warehouse_name 应该也能部分更新，实际 HTTP 500 + KeyError\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(500);",
+                  "    pm.expect(pm.response.text()).to.include(\"KeyError\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "WH-A06 PATCH 空请求体 {}",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/{{warehouse_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                "{{warehouse_id}}",
+                ""
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"[缺陷 BUG-010] 空 PATCH 同样 HTTP 500 + KeyError\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(500);",
+                  "    pm.expect(pm.response.text()).to.include(\"KeyError\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "WH-A07 GET 不存在的仓库 id 999999",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/999999/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                "999999",
+                ""
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 + 未找到。（status_code 404）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.detail).to.eql(\"未找到。\");",
+                  "    pm.expect(res.status_code).to.eql(404);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "WH-A08 GET 仓库 id 传非数字 abc",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/abc/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                "abc",
+                ""
+              ]
+            },
+            "description": "urls.py 里写的是 re_path(r'^(?P<pk>\\d+)/$')，只匹配数字，abc 走到 Django 的 404 页。"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404，Django 路由匹配不上（URL 只认数字）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(404);",
+                  "    pm.expect(pm.response.text()).to.include(\"Page not found\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "WH-A09 PATCH 不存在的仓库 id 999999",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/999999/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                "999999",
+                ""
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"warehouse_name\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 + 未找到。（status_code 404）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.detail).to.eql(\"未找到。\");",
+                  "    pm.expect(res.status_code).to.eql(404);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "WH-A10 DELETE 不存在的仓库 id 999999",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/999999/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                "999999",
+                ""
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 + 未找到。（status_code 404）\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.detail).to.eql(\"未找到。\");",
+                  "    pm.expect(res.status_code).to.eql(404);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "WH-A11 POST warehouse_name 传空字符串（被数量检查抢先）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                ""
+              ]
+            },
+            "description": "空字符串的长度是 0，不超 45；也不重名；再看数量 → 已有 1 个仓库 → 直接报 You Just Can Add 1 Warehouse。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"warehouse_name\": \"\",\n  \"warehouse_city\": \"xiamen\",\n  \"warehouse_address\": \"厦门市集美区银江路185号\",\n  \"warehouse_contact\": \"13800138000\",\n  \"warehouse_manager\": \"cxy\",\n  \"creater\": \"cxy\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 + You Just Can Add 1 Warehouse（也是 500）：轮不到“该字段不能为空。”的提示\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.detail).to.eql(\"You Just Can Add 1 Warehouse\");",
+                  "    pm.expect(res.status_code).to.eql(500);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "WH-A12 收尾核对：仓库还是那 1 个、没被弄坏",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "operator",
+                "value": "{{operator}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/warehouse/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "warehouse",
+                ""
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200，count=1，仓库仍为 Center Warehouse / hangzhou\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.count).to.eql(1);",
+                  "    pm.expect(res.results[0].warehouse_name).to.eql(\"Center Warehouse\");",
+                  "    pm.expect(res.results[0].warehouse_city).to.eql(\"hangzhou\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8008"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "operator",
+      "value": "1"
+    },
+    {
+      "key": "supplier_id",
+      "value": ""
+    },
+    {
+      "key": "supplier_name",
+      "value": "第二周测试供应商"
+    },
+    {
+      "key": "supplier_b_id",
+      "value": ""
+    },
+    {
+      "key": "supplier_b_name",
+      "value": "第二周改名供应商"
+    },
+    {
+      "key": "warehouse_id",
+      "value": "1"
+    }
+  ]
+}
