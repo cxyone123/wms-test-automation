@@ -1,6 +1,6 @@
 # wms-test-automation
 
-软件测试实习项目：围绕本地部署的开源仓库管理系统 **GreaterWMS**（Django + Django REST Framework + SQLite）做接口测试，沉淀测试点导图、测试用例、缺陷单、Postman 接口集合和每周复盘笔记。
+软件测试实习项目：围绕本地部署的开源仓库管理系统 **GreaterWMS**（Django + Django REST Framework + SQLite）做接口测试，沉淀测试点导图、测试用例、缺陷单、Postman 接口集合和踩坑笔记。
 
 ## 一、项目速览
 
@@ -11,7 +11,7 @@
 | 缺陷单 | `docs/模拟缺陷单.md` | 11 条（高 7 · 中 4），BUG-001 ~ BUG-011 |
 | Postman 集合 | `postman/GreaterWMS第二周-供应商与仓库.postman_collection.json` | 6 个文件夹 · 54 请求 · 57 断言（Runner 全部通过） |
 | 实测截图 | `docs/screenshots/` | 3 张 |
-| 学习复盘 | `notes/` | 第一周、第二周复盘手记 + 踩坑速查 + SQL 笔记 |
+| 学习笔记 | `notes/` | 踩坑速查 + SQL 笔记 |
 
 ## 二、被测系统与本地环境
 
@@ -35,10 +35,8 @@ wms-test-automation/
 │   └── GreaterWMS第二周-供应商与仓库.postman_collection.json
 ├── testcases/                     # 测试用例与实测记录
 │   └── WMS测试用例.xlsx            # 73 条用例 + 54 条实测记录（5 个 Sheet）
-├── notes/                         # 每周学习复盘与踩坑笔记
+├── notes/                         # 踩坑速查与 SQL 笔记
 │   ├── README.md                  # 笔记目录说明
-│   ├── week1-模块1复盘学习手记.docx
-│   ├── week2-供应商与仓库接口测试复盘学习手记.docx
 │   ├── troubleshoot.md            # 踩坑速查（状态码 / 序列化器 / 恢复原值 / Sheet）
 │   └── sql_notes.md               # 第三周 SQL 笔记（进行中）
 └── sql/                           # SQL 练习
@@ -100,10 +98,8 @@ wms-test-automation/
 | 04-供应商 supplier 参数 / 业务异常 | SUP-A01 ~ A14 | 14 | 缺字段、类型错、重名、不存在的 id、BUG-006 / 007 复现 |
 | 05-仓库 warehouse 参数 / 业务异常 | WH-A01 ~ A12 | 12 | 缺字段、超长、重名、PATCH 只传 city（BUG-009 / 010） |
 
-### 5.4 学习复盘（notes/）
+### 5.4 踩坑笔记（notes/）
 
-- `notes/week1-模块1复盘学习手记.docx`：第一周从零搭起测试资产的全过程，每一步「怎么做 + 为什么」。
-- `notes/week2-供应商与仓库接口测试复盘学习手记.docx`：第二周手动摸底、搭集合、跑 Runner、回填 Excel、写缺陷单、提交 GitHub 的全过程，附录有名词解释。
 - `notes/troubleshoot.md`：踩坑速查（HTTP 200 / 500、序列化器、恢复原值、Sheet、Runner 注意点、Git）。
 - `notes/sql_notes.md`：第三周 SQL 笔记（周三开始填）。
 
@@ -161,7 +157,8 @@ wms-test-automation/
 
 ## 八、更新记录
 
-- **2026-12-30（第三周周一）**：整理仓库结构 —— 新增 `notes/`（第一周、第二周复盘手记、`troubleshoot.md` 踩坑速查、`sql_notes.md`）与 `sql/practice.sql` 练习模板；README 重写为「项目速览 + 环境 + 怎么跑 + 资产明细 + 测试记录」格式。
+- **2026-12-30**：详细复盘手记仅留在本地复习，不放进公开仓库；notes 只保留 `troubleshoot.md` 踩坑速查和 `sql_notes.md`。
+- **2026-12-30（第三周周一）**：整理仓库结构 —— 新增 `notes/`（`troubleshoot.md` 踩坑速查、`sql_notes.md`）与 `sql/practice.sql` 练习模板；README 重写为「项目速览 + 环境 + 怎么跑 + 资产明细 + 测试记录」格式。
 - **2026-12-29（第三轮）**：新增 Postman 集合「GreaterWMS 第二周：供应商 + 仓库」（54 请求 / 57 断言，Runner 全通过）与 3 张实测截图；新增缺陷 BUG-009 ~ BUG-011（累计 11 条：高 7 · 中 4）；Excel 新增 Sheet5「第二周Postman实测记录」，「用例说明」升级 V4。
 - **2026-12-29**：新增 Sheet3「商品与供应商异常用例」35 条（商品 22 + 供应商 13），新增缺陷 BUG-004 ~ BUG-008（缺陷单累计 8 条）；用例说明升级到 V3（累计 73 条：通过 56，失败 17）。
 - **2026-12-27**：演示账号统一为 `cxy / 123`；后端固定使用 8008 端口（`start_greaterwms.bat` 启动 daphne）。
